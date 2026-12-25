@@ -34,6 +34,123 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 TAG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MARKDOWN_IN_EXCERPT = re.compile(r"\*\*|`|\[|\]|^#{1,6}\s|^\s*>|\*", re.MULTILINE)
 
+DICT_PATHS = (Path("/usr/share/dict/words"), Path("/usr/share/dict/web2"))
+PROJECT_WORDLIST = REPO_ROOT / "scripts" / "wordlist.txt"
+WORD_RE = re.compile(r"[A-Za-z][A-Za-z'\u2019-]*")
+SUFFIXES = ("s", "es", "ed", "ing", "ly", "er", "est", "ies")
+# Minimum stem length per suffix. Guards against short dictionary words making a
+# typo look inflected: "realy" - "ly" = "rea", which is a real web2 entry.
+SUFFIX_MIN_STEM = {"s": 3, "es": 3, "ed": 3, "ing": 3, "ly": 4, "er": 3, "est": 4, "ies": 3}
+
+
+def load_base_dictionary() -> set[str]:
+    """System wordlist plus the project wordlist.
+
+    web2 is Webster's 2nd International and lacks many modern words and
+    inflections ("has", "cookie"), so post vocabulary is added separately.
+    """
+    words: set[str] = set()
+    for path in DICT_PATHS:
+        if path.is_file():
+            for line in path.read_text(errors="ignore").splitlines():
+                word = line.strip().lower()
+                if word and not word.endswith("'s"):
+                    words.add(word)
+            break
+    if PROJECT_WORDLIST.is_file():
+        for line in PROJECT_WORDLIST.read_text(encoding="utf-8").splitlines():
+            word = line.split("#")[0].strip().lower()
+            if word:
+                words.add(word)
+    return words
+
+
+def post_vocabulary() -> dict[Path, set[str]]:
+    """Vocabulary of each published post, keyed by resolved path."""
+    vocab: dict[Path, set[str]] = {}
+    for post in sorted((DOCS / "_posts").glob("*.md")):
+        text = post.read_text(encoding="utf-8", errors="ignore")
+        _, body = split_front_matter(text)
+        words = set()
+        for match in WORD_RE.finditer(strip_non_prose(body)):
+            word = match.group(0).strip("'-").lower()
+            if len(word) >= 3:
+                words.add(word)
+        vocab[post.resolve()] = words
+    return vocab
+
+
+def strip_non_prose(body: str) -> str:
+    """Remove code, links, images, HTML and URLs so only prose is spell checked."""
+    text = re.sub(r"```.*?```", " ", body, flags=re.DOTALL)
+    text = re.sub(r"`[^`]*`", " ", text)
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"https?://\S+", " ", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"^[-*+]\s+", " ", text, flags=re.MULTILINE)
+    return text
+
+
+CONTRACTIONS = ("n't", "'s", "'re", "'ve", "'ll", "'d", "'m")
+
+
+def is_known(word: str, dictionary: set[str]) -> bool:
+    if word in dictionary:
+        return True
+    if "-" in word and all(part in dictionary for part in word.split("-") if part):
+        return True
+    normalized = word.replace("\u2019", "'")
+    if "'" in normalized:
+        for suffix in CONTRACTIONS:
+            if normalized.endswith(suffix):
+                base = normalized[: -len(suffix)]
+                if base and (base in dictionary or base + "e" in dictionary):
+                    return True
+        return False
+    for suffix in SUFFIXES:
+        if word.endswith(suffix):
+            stem = word[: -len(suffix)]
+            if len(stem) < SUFFIX_MIN_STEM[suffix]:
+                continue
+            candidates = {stem, stem + "e"}
+            if suffix == "ies":
+                candidates.add(stem + "y")
+            if suffix in ("ing", "ed", "er", "est") and len(stem) > 3:
+                if stem[-1] == stem[-2]:
+                    candidates.add(stem[:-1])
+            if candidates & dictionary:
+                return True
+    return False
+
+
+def spell_check(body: str, dictionary: set[str], report: "Report", rel: str) -> None:
+    if not dictionary:
+        return
+    unknown: dict[str, int] = {}
+    for match in WORD_RE.finditer(strip_non_prose(body)):
+        word = match.group(0).strip("'-").lower()
+        if len(word) < 3 or is_known(word, dictionary):
+            continue
+        unknown[word] = unknown.get(word, 0) + 1
+    for word in sorted(unknown):
+        report.warn(f"{rel}: possible misspelling '{word}'")
+
+
+def editorial_checks(body: str, report: "Report", rel: str) -> None:
+    for match in re.finditer(r"\b(\w+)[ \t]+\1\b", body, re.IGNORECASE):
+        report.warn(f"{rel}: repeated word '{match.group(0)}'")
+    for match in re.finditer(r"(?<=\S)[ \t]{2,}(?=\S)", body):
+        line = body[: match.start()].count("\n") + 1
+        report.warn(f"{rel}: double space on line {line}")
+    for match in re.finditer(r"[ \t]+[,.;:!?]", body):
+        line = body[: match.start()].count("\n") + 1
+        report.warn(f"{rel}: space before punctuation on line {line}")
+    for match in re.finditer(r"[ \t]+$", body, re.MULTILINE):
+        line = body[: match.start()].count("\n") + 1
+        report.warn(f"{rel}: trailing whitespace on line {line}")
+
+
 
 # --- minimal YAML subset parser (scalars, nested maps, scalar lists) ---------
 
@@ -148,8 +265,16 @@ def resolve_config() -> dict:
     }
 
 
-def check_file(path: Path, allowed_categories: set[str], report: Report) -> None:
-    rel = path.relative_to(REPO_ROOT)
+def check_file(
+    path: Path,
+    allowed_categories: set[str],
+    report: Report,
+    dictionary: set[str] | None = None,
+) -> None:
+    try:
+        rel = path.relative_to(REPO_ROOT)
+    except ValueError:
+        rel = path
     text = path.read_text(encoding="utf-8")
     fm_text, body = split_front_matter(text)
 
@@ -252,14 +377,17 @@ def check_file(path: Path, allowed_categories: set[str], report: Report) -> None
         flag(f"{rel}: body uses an H1 ('# '); the title is the H1, start at '##'")
 
     if not body.strip():
-        report.error(f"{rel}: body is empty")
+        flag(f"{rel}: body is empty")
     else:
         for match in re.finditer(r"!\[[^\]]*\]\(([^)]+)\)", body):
             src = match.group(1).strip()
             if src.startswith(("http://", "https://")):
                 continue
             if not (DOCS / src.lstrip("/")).is_file():
-                report.error(f"{rel}: body image not found: docs{src}")
+                flag(f"{rel}: body image not found: docs{src}")
+        editorial_checks(body, report, rel)
+        if dictionary:
+            spell_check(body, dictionary, report, rel)
 
 
 def main() -> int:
@@ -270,6 +398,11 @@ def main() -> int:
         "--show-config",
         action="store_true",
         help="print the resolved site config and exit",
+    )
+    parser.add_argument(
+        "--no-spell",
+        action="store_true",
+        help="skip the spell check (editorial checks still run)",
     )
     args = parser.parse_args()
 
@@ -296,11 +429,23 @@ def main() -> int:
         return 2
 
     report = Report()
+    base: set[str] = set()
+    vocab: dict[Path, set[str]] = {}
+    if not args.no_spell:
+        base = load_base_dictionary()
+        vocab = post_vocabulary()
     for path in targets:
         if not path.is_file():
             report.error(f"{path}: not a file")
             continue
-        check_file(path, allowed, report)
+        dictionary: set[str] = set()
+        if not args.no_spell:
+            resolved = path.resolve()
+            dictionary = set(base)
+            for post, words in vocab.items():
+                if post != resolved:
+                    dictionary |= words
+        check_file(path, allowed, report, dictionary)
 
     for msg in report.errors:
         print(f"ERROR   {msg}")

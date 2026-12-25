@@ -21,7 +21,9 @@ GitHub Actions builds `docs/` and deploys to GitHub Pages on every push to `main
 | `docs/_config.yml` | Jekyll config: theme, author, permalinks, post defaults |
 | `.agent-config.yml` | Site settings for agents: paths, categories, tags, timezone |
 | `.agent/` | Git submodule: shared skills and workflows |
-| `scripts/check-post.py` | Post validator (python3 standard library only) |
+| `scripts/check-post.py` | Post validator: front matter, links, spell, editorial |
+| `scripts/wordlist.txt` | Project spell-check wordlist for brands and food terms |
+| `scripts/serve.sh` | Serve or build the site in Docker |
 
 ## Commands
 
@@ -37,7 +39,22 @@ python3 scripts/check-post.py docs/_posts/2026-09-06-publican-quality-meats.md
 
 # Show which config and categories will be used
 python3 scripts/check-post.py --show-config
+
+# Skip the spell check (editorial checks still run)
+python3 scripts/check-post.py --no-spell
 ```
+
+The validator also runs a spell check and editorial checks on the body:
+
+- **Spell check** uses `/usr/share/dict/words` plus `scripts/wordlist.txt` plus the
+  vocabulary of the other published posts. Add brand names, place names, and food
+  terms to `scripts/wordlist.txt` rather than accepting a warning. A post is never
+  checked against its own vocabulary, so it cannot mask its own typos.
+- **Editorial checks** flag repeated words (`the the`), double spaces, space before
+  punctuation, and trailing whitespace.
+
+Both report warnings, not errors, so they do not fail the build. Run with
+`--strict` to make them fail.
 
 ## Precedence
 
@@ -161,19 +178,28 @@ Formatting:
 
 ## Preview
 
-`bundle exec jekyll serve --livereload --drafts` from `docs/`, then
-<http://localhost:4000>.
+```bash
+scripts/serve.sh              # livereload + drafts on http://localhost:4000
+scripts/serve.sh --no-drafts  # published posts only
+scripts/serve.sh --build      # one-off build into docs/_site, no server
+```
 
-This does **not** run on a stock macOS Ruby. The system Ruby here is 2.6.10 with
-Bundler 1.17.2, and `docs/Gemfile` pins Jekyll `~> 4.3.2`, which needs Ruby >= 2.7;
-`bundle check` fails on the missing Bundler 4.0.8 from `Gemfile.lock`. There is no
-rbenv, asdf, mise, Homebrew, or Docker on this machine. To get a real render,
-install a Ruby >= 3.2 first (mise, rbenv, or the `.devcontainer` image), then
-`bundle install`.
+`scripts/serve.sh` runs the site in the same image as `.devcontainer/devcontainer.json`
+(`mcr.microsoft.com/devcontainers/jekyll:latest`), bind-mounting `docs/` at
+`/srv/jekyll`. It needs Docker Desktop running and finds the CLI at
+`~/.docker/bin` or inside the app bundle if `docker` is not on `PATH`. It installs
+Bundler `4.0.8` to match `BUNDLED WITH` in `docs/Gemfile.lock` before `bundle install`.
 
-Until then, the verified checks are `scripts/check-post.py` locally and the
-`Check posts` workflow plus the Pages build in CI. Do not claim a page was
-previewed when it was only validated.
+Without Docker, the native path is `bundle exec jekyll serve --livereload --drafts`
+from `docs/`, which does **not** work on a stock macOS Ruby: the system Ruby is
+2.6.10 with Bundler 1.17.2, and `docs/Gemfile` pins Jekyll `~> 4.3.2`, which needs
+Ruby >= 2.7. Install a Ruby >= 3.2 (mise, rbenv, or Homebrew) first.
+
+`--livereload` over a Docker bind mount is unreliable on macOS. If the browser stops
+refreshing, reload manually or use `--build` and serve `docs/_site` another way.
+
+Do not claim a page was previewed when it was only validated by
+`scripts/check-post.py`.
 
 ## Gotchas
 
