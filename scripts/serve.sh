@@ -56,7 +56,13 @@ if [ "$MODE" = "build" ]; then
     bash -lc "$PREP && bundle _${BUNDLER_VERSION}_ exec jekyll build ${DRAFTS}"
 fi
 
-exec docker run --rm -it \
+# -it only when attached to a terminal; otherwise Docker refuses to start.
+TTY_FLAGS=""
+if [ -t 0 ] && [ -t 1 ]; then
+  TTY_FLAGS="-it"
+fi
+
+exec docker run --rm $TTY_FLAGS \
   -v "$REPO_ROOT/docs:/srv/jekyll" \
   -w /srv/jekyll \
   -p 4000:4000 \
