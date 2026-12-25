@@ -20,7 +20,7 @@ toc_icon: "list"
 
 Christmas is that time of year associated with eggnog. I'm not a huge fan of the kind you find in the milk section of the grocery. While I don't mind the kind sold at the liquor store, I decided to try something different this year.
 
-![Two glasses of Moonshine cream liqueur next to bottles of Eggo Waffle and Banana Pudding](/assets/img/moonshine-liquor-eggo-and-banana-pudding-2026-12-24.jpg)
+![Two glasses of Moonshine cream liqueur next to bottles of Eggo Waffle and Banana Pudding](/assets/img/moonshine-liquor-eggo-and-banana-pudding-2026-12-24.jpg){: .align-center}
 
 That's right, I found two 50 ml samples of the Moonshine cream liquors, Eggo Waffle and Banana Pudding.
 

@@ -92,6 +92,15 @@ def strip_non_prose(body: str) -> str:
     return text
 
 
+def blank_ial(text: str) -> str:
+    """Blank kramdown inline attribute lists, preserving length and line numbers.
+
+    `{: .align-center}` is markup, not prose, so it must not trip the editorial
+    checks (its `: ` reads as a space before punctuation).
+    """
+    return re.sub(r"\{:[^{}]*\}", lambda m: " " * len(m.group(0)), text)
+
+
 CONTRACTIONS = ("n't", "'s", "'re", "'ve", "'ll", "'d", "'m")
 
 
@@ -138,6 +147,10 @@ def spell_check(body: str, dictionary: set[str], report: "Report", rel: str) -> 
 
 
 def editorial_checks(body: str, report: "Report", rel: str) -> None:
+    for match in re.finditer(r"[ \t]+$", body, re.MULTILINE):
+        line = body[: match.start()].count("\n") + 1
+        report.warn(f"{rel}: trailing whitespace on line {line}")
+    body = blank_ial(body)
     for match in re.finditer(r"\b(\w+)[ \t]+\1\b", body, re.IGNORECASE):
         report.warn(f"{rel}: repeated word '{match.group(0)}'")
     for match in re.finditer(r"(?<=\S)[ \t]{2,}(?=\S)", body):
@@ -146,9 +159,6 @@ def editorial_checks(body: str, report: "Report", rel: str) -> None:
     for match in re.finditer(r"[ \t]+[,.;:!?]", body):
         line = body[: match.start()].count("\n") + 1
         report.warn(f"{rel}: space before punctuation on line {line}")
-    for match in re.finditer(r"[ \t]+$", body, re.MULTILINE):
-        line = body[: match.start()].count("\n") + 1
-        report.warn(f"{rel}: trailing whitespace on line {line}")
 
 
 

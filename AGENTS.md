@@ -142,6 +142,10 @@ Rules:
 - Files live flat in `docs/assets/img/`, named `<subject>-<detail>-<when>.<ext>`,
   e.g. `purslane-deviled-eggs.jpg`, `guiness-chicago-nitro-ritual-wake-sept-2026.jpg`.
 - Reference with an absolute site path: `![Alt text](/assets/img/file.jpg)`.
+- Center an image with kramdown's inline attribute list:
+  `![Alt text](/assets/img/file.jpg){: .align-center}`. The theme's
+  `.align-center` rule is `display: block; margin-inline: auto;`. Use
+  `{: .align-left}` or `{: .align-right}` to float instead.
 - Place one image right after the intro paragraph, then one per section where it
   helps. Alt text describes the food, not "image of".
 - The same file can serve as both `header.teaser` and an inline image.
