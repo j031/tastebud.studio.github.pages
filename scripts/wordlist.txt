@@ -160,3 +160,10 @@ livereload
 bundler
 gemfile
 lockfile
+
+# Cocktails
+martini
+martinis
+vermouth
+scorecards
+benchmark
